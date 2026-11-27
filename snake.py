@@ -14,7 +14,7 @@ DIRS = {
     curses.KEY_UP: (-1, 0), ord("w"): (-1, 0),
     curses.KEY_DOWN: (1, 0), ord("s"): (1, 0),
     curses.KEY_LEFT: (0, -1), ord("a"): (0, -1),
-    curses.KEY_RIGHT: (0, 1), ord("d"): (0, 1),
+    curses.KEY_RIGHT: (0, 2), ord("d"): (0, 1),
 }
 
 
