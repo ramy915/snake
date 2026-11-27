@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Graph Paper Snake</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Martian+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one centered column — title row, score strip, square graph-paper board, controls hint, touch pad on phones */
+:root {
+  --paper: #f6f8fb;
+  --grid: #c9d6ea;
+  --grid-major: #9fb4d6;
+  --ink: #1b2a4a;
+  --ink-soft: #5a6a88;
+  --food: #d9472b;
+  --panel: #e8eef7;
+  --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #0f2340; --grid: #1f3a62; --grid-major: #2f5288; --ink: #e9f0fb;
+  --ink-soft: #9db1d3; --food: #ff8a5c; --panel: #17305a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --paper: #0f2340; --grid: #1f3a62; --grid-major: #2f5288; --ink: #e9f0fb;
+  --ink-soft: #9db1d3; --food: #ff8a5c; --panel: #17305a; color-scheme: dark }
+
+html, body { height: 100%; }
+body {
+  background: var(--paper); color: var(--ink); font-family: var(--mono);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px;
+  box-sizing: border-box;
+}
+.wrap { max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(1.6rem, 6vw, 2.2rem); margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+h1 span { color: var(--food); }
+.stats { display: flex; gap: 18px; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.stats b { font-weight: 600; font-size: 1.05rem; display: block; }
+.stats small { text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-soft); font-size: 0.65rem; }
+
+.board { position: relative; width: 100%; aspect-ratio: 1; max-width: 100%; border: 2px solid var(--ink); }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; text-align: center; padding: 16px; background: color-mix(in srgb, var(--paper) 78%, transparent);
+}
+.overlay h2 { font-family: var(--display); font-size: clamp(1.4rem, 5vw, 2rem); margin: 0; }
+.overlay p { margin: 0; color: var(--ink-soft); font-size: 0.8rem; max-width: 34ch; line-height: 1.6; }
+button {
+  font: 600 0.85rem var(--mono); color: var(--paper); background: var(--ink); border: 0;
+  padding: 10px 20px; cursor: pointer; letter-spacing: 0.04em;
+}
+button:hover { background: var(--food); }
+button:focus-visible { outline: 3px solid var(--food); outline-offset: 3px; }
+.hint { font-size: 0.72rem; color: var(--ink-soft); line-height: 1.7; }
+kbd { font-family: var(--mono); border: 1px solid var(--grid-major); padding: 1px 6px; background: var(--panel); }
+
+.pad { display: none; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 56px); gap: 6px; justify-content: center; }
+.pad button { padding: 0; font-size: 1.2rem; background: var(--panel); color: var(--ink); border: 1px solid var(--grid-major); }
+.pad button:active { background: var(--ink); color: var(--paper); }
+.pad .up { grid-column: 2; }
+.pad .left { grid-column: 1; grid-row: 2; }
+.pad .down { grid-column: 2; grid-row: 2; }
+.pad .right { grid-column: 3; grid-row: 2; }
+@media (pointer: coarse) { .pad { display: grid; } .keys { display: none; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Graph Paper Snake<span>.</span></h1>
+    <div class="stats">
+      <div><small>Score</small><b id="score">0</b></div>
+      <div><small>Best</small><b id="best">0</b></div>
+      <div><small>Length</small><b id="len">3</b></div>
+    </div>
+  </header>
+
+  <div class="board">
+    <canvas id="c" aria-label="Snake game board"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="ov-title">Ready</h2>
+      <p id="ov-text">Eat the red dots to grow. Each one speeds you up a little. Don't hit the edge or your own tail.</p>
+      <button id="start">Start game</button>
+    </div>
+  </div>
+
+  <p class="hint keys">
+    <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to steer ·
+    <kbd>Space</kbd> to pause · <kbd>Enter</kbd> to restart
+  </p>
+  <div class="pad" aria-label="Direction pad">
+    <button class="up" data-dir="up" aria-label="Up">▲</button>
+    <button class="left" data-dir="left" aria-label="Left">◀</button>
+    <button class="down" data-dir="down" aria-label="Down">▼</button>
+    <button class="right" data-dir="right" aria-label="Right">▶</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const N = 20;                       // board is N x N cells
+  const START_MS = 140, MIN_MS = 60, STEP_MS = 4;
+  const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  const KEYS = {
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    w: "up", s: "down", a: "left", d: "right", W: "up", S: "down", A: "left", D: "right",
+  };
+
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const overlay = $("overlay"), ovTitle = $("ov-title"), ovText = $("ov-text"), startBtn = $("start");
+
+  let best = 0;
+  try { best = Number(localStorage.getItem("snake-best")) || 0; } catch (e) {}
+  $("best").textContent = best;
+
+  let snake, dir, queue, food, score, tickMs, state, timer;
+
+  function reset() {
+    snake = [[9, 10], [8, 10], [7, 10]];
+    dir = "right"; queue = []; score = 0; tickMs = START_MS;
+    placeFood(); updateStats();
+  }
+
+  function placeFood() {
+    const free = [];
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++)
+      if (!snake.some(([sx, sy]) => sx === x && sy === y)) free.push([x, y]);
+    food = free.length ? free[Math.floor(Math.random() * free.length)] : null;
+  }
+
+  function updateStats() {
+    $("score").textContent = score;
+    $("len").textContent = snake.length;
+    $("best").textContent = best;
+  }
+
+  function opposite(a, b) {
+    return DIRS[a][0] === -DIRS[b][0] && DIRS[a][1] === -DIRS[b][1];
+  }
+
+  function steer(d) {
+    if (state === "ready" || state === "over") { start(); }
+    if (state !== "running") return;
+    const last = queue.length ? queue[queue.length - 1] : dir;
+    if (d !== last && !opposite(d, last) && queue.length < 3) queue.push(d);
+  }
+
+  function tick() {
+    if (queue.length) dir = queue.shift();
+    const [dx, dy] = DIRS[dir];
+    const head = [snake[0][0] + dx, snake[0][1] + dy];
+    const eating = food && head[0] === food[0] && head[1] === food[1];
+    const body = eating ? snake : snake.slice(0, -1);
+    const hitWall = head[0] < 0 || head[1] < 0 || head[0] >= N || head[1] >= N;
+    if (hitWall || body.some(([x, y]) => x === head[0] && y === head[1])) return gameOver();
+
+    snake.unshift(head);
+    if (eating) {
+      score++;
+      tickMs = Math.max(MIN_MS, tickMs - STEP_MS);
+      placeFood();
+      if (!food) return gameOver(true);
+    } else {
+      snake.pop();
+    }
+    updateStats(); draw();
+    timer = setTimeout(tick, tickMs);
+  }
+
+  function start() {
+    clearTimeout(timer);
+    reset(); state = "running"; overlay.hidden = true; draw();
+    timer = setTimeout(tick, tickMs);
+  }
+
+  function togglePause() {
+    if (state === "running") {
+      state = "paused"; clearTimeout(timer);
+      showOverlay("Paused", "Press Space or the button to keep going.", "Resume");
+    } else if (state === "paused") {
+      state = "running"; overlay.hidden = true;
+      timer = setTimeout(tick, tickMs);
+    }
+  }
+
+  function gameOver(won) {
+    state = "over"; clearTimeout(timer);
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem("snake-best", String(best)); } catch (e) {}
+    }
+    updateStats(); draw();
+    showOverlay(won ? "You filled the page!" : "Game over",
+      `You scored ${score}. Your best is ${best}.`, "Play again");
+  }
+
+  function showOverlay(title, text, btn) {
+    ovTitle.textContent = title; ovText.textContent = text; startBtn.textContent = btn;
+    overlay.hidden = false; startBtn.focus({ preventScroll: true });
+  }
+
+  // ---- drawing ----
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function draw() {
+    if (!snake) return;
+    const size = canvas.getBoundingClientRect().width;
+    const c = size / N;
+    ctx.fillStyle = css("--paper"); ctx.fillRect(0, 0, size, size);
+
+    // graph-paper grid: minor lines every cell, major every 5
+    for (let i = 1; i < N; i++) {
+      ctx.strokeStyle = i % 5 === 0 ? css("--grid-major") : css("--grid");
+      ctx.lineWidth = i % 5 === 0 ? 1.2 : 0.6;
+      ctx.beginPath();
+      ctx.moveTo(i * c, 0); ctx.lineTo(i * c, size);
+      ctx.moveTo(0, i * c); ctx.lineTo(size, i * c);
+      ctx.stroke();
+    }
+
+    // food: an ink dot
+    if (food) {
+      ctx.fillStyle = css("--food");
+      ctx.beginPath();
+      ctx.arc((food[0] + 0.5) * c, (food[1] + 0.5) * c, c * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // snake: one thick inked stroke through cell centers
+    const ink = css("--ink");
+    ctx.strokeStyle = ink; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.lineWidth = c * 0.62;
+    ctx.beginPath();
+    snake.forEach(([x, y], i) => {
+      const px = (x + 0.5) * c, py = (y + 0.5) * c;
+      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    });
+    if (snake.length === 1) ctx.lineTo((snake[0][0] + 0.5) * c + 0.01, (snake[0][1] + 0.5) * c);
+    ctx.stroke();
+
+    // eyes on the head
+    const [hx, hy] = snake[0], [dx, dy] = DIRS[dir];
+    ctx.fillStyle = css("--paper");
+    for (const s of [-1, 1]) {
+      const ex = (hx + 0.5 + dx * 0.12 + dy * s * 0.15) * c;
+      const ey = (hy + 0.5 + dy * 0.12 + dx * s * 0.15) * c;
+      ctx.beginPath(); ctx.arc(ex, ey, c * 0.07, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // ---- input ----
+  document.addEventListener("keydown", e => {
+    if (KEYS[e.key]) { e.preventDefault(); steer(KEYS[e.key]); }
+    else if (e.key === " " || e.key === "p" || e.key === "P") {
+      e.preventDefault();
+      if (state === "ready" || state === "over") start(); else togglePause();
+    } else if (e.key === "Enter" && state !== "running") { e.preventDefault(); start(); }
+  });
+
+  startBtn.addEventListener("click", () => state === "paused" ? togglePause() : start());
+  document.querySelectorAll(".pad button").forEach(b =>
+    b.addEventListener("pointerdown", e => { e.preventDefault(); steer(b.dataset.dir); }));
+
+  // swipe on the board
+  let touch = null;
+  canvas.addEventListener("pointerdown", e => { touch = [e.clientX, e.clientY]; });
+  canvas.addEventListener("pointerup", e => {
+    if (!touch) return;
+    const dx = e.clientX - touch[0], dy = e.clientY - touch[1]; touch = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+    steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+  });
+
+  document.addEventListener("visibilitychange", () => { if (document.hidden && state === "running") togglePause(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  new ResizeObserver(resize).observe(canvas);
+
+  reset(); state = "ready"; resize();
+})();
+</script>
+</body>
+</html>
